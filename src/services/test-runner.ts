@@ -1,39 +1,40 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import cypress from 'cypress';
+import { exec } from 'child_process';
+import { promisify } from 'util';
 import { db } from '../config/database';
 import { testExecutions } from '../db/schema';
 import type { TestExecutionRequest, TestExecutionResult } from '../types';
 import { eq } from 'drizzle-orm';
 
+const execAsync = promisify(exec);
+
 class TestRunnerService {
-  private readonly CYPRESS_DIR = path.join(process.cwd(), 'cypress');
-  private readonly E2E_DIR = path.join(this.CYPRESS_DIR, 'e2e');
-  private readonly VIDEOS_DIR = path.join(this.CYPRESS_DIR, 'videos');
-  private readonly SCREENSHOTS_DIR = path.join(this.CYPRESS_DIR, 'screenshots');
+  // Using 'tests' directory instead of 'cypress/e2e'
+  private readonly TESTS_DIR = path.join(process.cwd(), 'tests');
+  // Playwright outputs artifacts relative to config or test-results
+  private readonly RESULTS_DIR = path.join(process.cwd(), 'test-results');
 
   constructor() {
     this.ensureDirectories();
   }
 
   /**
-   * Ensure cypress directories exist
+   * Ensure test directories exist
    */
   private async ensureDirectories() {
-    await fs.mkdir(this.E2E_DIR, { recursive: true });
-    await fs.mkdir(this.VIDEOS_DIR, { recursive: true });
-    await fs.mkdir(this.SCREENSHOTS_DIR, { recursive: true });
+    await fs.mkdir(this.TESTS_DIR, { recursive: true });
   }
 
   /**
-   * Execute a Cypress test
+   * Execute a Playwright test
    */
   async executeTest(request: TestExecutionRequest): Promise<TestExecutionResult> {
     const executionId = uuidv4();
-    const testFileName = `generated-${executionId}.cy.ts`;
-    const testFilePath = path.join(this.E2E_DIR, testFileName);
-
+    const testFileName = `generated-${executionId}.spec.ts`;
+    const testFilePath = path.join(this.TESTS_DIR, testFileName);
+    
     // Create execution record
     const [execution] = await db.insert(testExecutions).values({
       testId: request.testId,
@@ -44,96 +45,75 @@ class TestRunnerService {
       // 1. Write test code to file
       await fs.writeFile(testFilePath, request.testCode || '');
 
-      // 2. Run Cypress
-      console.log(`Running Cypress test: ${testFileName}`);
-      console.log(`Test file path: ${testFilePath}`);
-      console.log(`Test URL: ${request.testUrl}`);
+      // 2. Run Playwright
+      console.log(`Running Playwright test: ${testFileName}`);
+      
+      // We use JSON reporter to parse results programmatically
+      // npx playwright test <file> --reporter=json
+      const command = `npx playwright test "${testFilePath}" --reporter=json`;
+      
+      let stdout = '';
+      let stderr = '';
+      let isExecFailed = false;
 
-      const results = await cypress.run({
-        spec: testFilePath,
-        config: {
-          // baseUrl check disabled since tests use full URLs
-          video: true,
-          screenshotOnRunFailure: true,
-          videosFolder: this.VIDEOS_DIR,
-          screenshotsFolder: this.SCREENSHOTS_DIR,
-        },
-        quiet: false,
-      });
-
-      console.log('Cypress run completed');
-      console.log('Results type:', typeof results);
-      console.log('Has runs?', 'runs' in results);
-      console.log('Has failures?', 'failures' in results);
-
-      // 3. Process results
-      // Check if results indicate failure
-      const isFailed = 'failures' in results && results.failures > 0;
-      const status = isFailed ? 'failed' : 'passed';
-
-      let duration = 0;
-      let screenshots: string[] = [];
-      let videoPath: string | undefined;
-      let errorLog: string | undefined;
-      let details: any = {};
-
-      // Process successful run results
-      if ('runs' in results && results.runs) {
-        duration = results.totalDuration || 0;
-
-        // Collect screenshots
-        if (results.runs[0]?.screenshots) {
-          screenshots = results.runs[0].screenshots.map((s: any) => s.path);
-        }
-
-        // Get video path
-        videoPath = results.runs[0]?.video || undefined;
-
-        // Get error logs
-        if (results.runs[0]?.tests) {
-          const failedTests = results.runs[0].tests.filter((t: any) => t.state === 'failed');
-          if (failedTests.length > 0) {
-            errorLog = failedTests
-              .map((t: any) => `${t.title}: ${t.displayError || 'Unknown error'}`)
-              .join('\n\n');
-          }
-        }
-
-        details = {
-          totalTests: results.totalTests,
-          totalPassed: results.totalPassed,
-          totalFailed: results.totalFailed,
-          totalPending: results.totalPending,
-          totalSkipped: results.totalSkipped,
-        };
-      } else {
-        // Failed run
-        errorLog = 'message' in results ? results.message : 'Test run failed';
+      try {
+        const result = await execAsync(command);
+        stdout = result.stdout;
+        stderr = result.stderr;
+      } catch (error: any) {
+        // execAsync throws if the command fails (non-zero exit code), which happens on test failure
+        isExecFailed = true;
+        stdout = error.stdout || '';
+        stderr = error.stderr || '';
       }
 
-      // 4. Update execution record
+      // 3. Process results
+      let jsonResults: any = {};
+      try {
+        // Playwright JSON output might be surrounded by other logs
+        const jsonStart = stdout.indexOf('{');
+        const jsonEnd = stdout.lastIndexOf('}');
+        if (jsonStart !== -1 && jsonEnd !== -1) {
+           const jsonStr = stdout.substring(jsonStart, jsonEnd + 1);
+           jsonResults = JSON.parse(jsonStr);
+        }
+      } catch (e) {
+        console.error('Failed to parse Playwright JSON output', e);
+      }
+
+      // 4. Analyze parsed results
+      const analysis = this.analyzeTestResults(jsonResults);
+      
+      // If we couldn't parse JSON but exec failed, fall back to basic failure
+      if (Object.keys(jsonResults).length === 0 && isExecFailed) {
+        analysis.status = 'failed';
+        analysis.errorLog = stderr || stdout || 'Test execution failed (could not parse results)';
+      }
+
+      // 5. Update execution record
       await db.update(testExecutions)
         .set({
-          status,
-          duration,
-          screenshots,
-          videoPath,
-          errorLog,
+          status: analysis.status,
+          duration: analysis.duration,
+          screenshots: analysis.screenshots,
+          videoPath: analysis.videoPath,
+          errorLog: analysis.errorLog,
         })
         .where(eq(testExecutions.id, execution.id));
 
-      // 5. Cleanup test file
+      // 6. Cleanup test file
       await this.cleanupTestFile(testFilePath);
 
       return {
         executionId: execution.id,
-        status,
-        duration,
-        screenshots,
-        videoPath,
-        errorLog,
-        details,
+        status: analysis.status,
+        duration: analysis.duration,
+        screenshots: analysis.screenshots,
+        videoPath: analysis.videoPath,
+        errorLog: analysis.errorLog,
+        details: analysis.details,
       };
+
     } catch (error) {
       // Update execution with error
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
@@ -150,6 +130,115 @@ class TestRunnerService {
 
       throw new Error(`Test execution failed: ${errorMessage}`);
     }
+  }
+
+  /**
+   * Recursively analyze Playwright JSON report
+   */
+  private analyzeTestResults(jsonResults: any) {
+    let status: 'passed' | 'failed' = 'passed';
+    let totalDuration = 0;
+    const screenshots: string[] = [];
+    let videoPath: string | undefined;
+    const errors: string[] = [];
+    
+    const stats = {
+      total: 0,
+      passed: 0,
+      failed: 0,
+      skipped: 0,
+      flaky: 0,
+    };
+
+    // Helper to traverse suites
+    const traverseSuites = (suites: any[]) => {
+      if (!suites) return;
+
+      for (const suite of suites) {
+        // Process specs in this suite
+        if (suite.specs) {
+          for (const spec of suite.specs) {
+            stats.total++;
+            
+            // Check test results (usually one per project, but we only run one project usually)
+            let specPassed = false;
+            let specFailed = false;
+            
+            if (spec.tests) {
+              for (const test of spec.tests) {
+                // Check results for this test run
+                if (test.results) {
+                  for (const result of test.results) {
+                    totalDuration += result.duration || 0;
+
+                    // Collect attachments
+                    if (result.attachments) {
+                      result.attachments.forEach((att: any) => {
+                        if (att.contentType.startsWith('image/')) {
+                          screenshots.push(att.path);
+                        } else if (att.contentType.startsWith('video/') && !videoPath) {
+                          // Just take the first video found for now
+                          videoPath = att.path;
+                        }
+                      });
+                    }
+
+                    // Collect errors
+                    if (result.error) {
+                      const loc = result.error.location ? 
+                        `${result.error.location.file}:${result.error.location.line}:${result.error.location.column} ` : '';
+                      errors.push(`${spec.title}: ${loc}${result.error.message}`);
+                      
+                      if (result.error.snippet) {
+                         errors.push(`Snippet:\n${result.error.snippet}`);
+                      }
+                    }
+
+                    if (result.status === 'passed') specPassed = true;
+                    if (result.status === 'failed' || result.status === 'timedOut') specFailed = true;
+                  }
+                }
+              }
+            }
+
+            if (specPassed && !specFailed) stats.passed++;
+            else if (specFailed) stats.failed++;
+            else stats.skipped++; // Simplified logic
+          }
+        }
+
+        // Recurse into child suites (e.g. describe blocks)
+        if (suite.suites) {
+          traverseSuites(suite.suites);
+        }
+      }
+    };
+
+    if (jsonResults.suites) {
+      traverseSuites(jsonResults.suites);
+    }
+
+    // Determine final status
+    if (stats.failed > 0 || (stats.passed === 0 && stats.total > 0)) {
+      status = 'failed';
+    }
+
+    // Use stats from JSON root if available and we didn't count correctly?
+    // Actually better to rely on our traversal so we match the details we found.
+    
+    return {
+      status,
+      duration: totalDuration,
+      screenshots,
+      videoPath,
+      errorLog: errors.length > 0 ? errors.join('\n\n') : undefined,
+      details: {
+        totalTests: stats.total,
+        totalPassed: stats.passed,
+        totalFailed: stats.failed,
+        totalSkipped: stats.skipped,
+      }
+    };
   }
 
   /**
@@ -205,24 +294,15 @@ class TestRunnerService {
     cutoffDate.setDate(cutoffDate.getDate() - daysOld);
 
     try {
-      // Cleanup old videos
-      const videoFiles = await fs.readdir(this.VIDEOS_DIR);
-      for (const file of videoFiles) {
-        const filePath = path.join(this.VIDEOS_DIR, file);
-        const stats = await fs.stat(filePath);
-        if (stats.mtime < cutoffDate) {
-          await fs.unlink(filePath);
-        }
-      }
-
-      // Cleanup old screenshots
-      const screenshotFiles = await fs.readdir(this.SCREENSHOTS_DIR);
-      for (const file of screenshotFiles) {
-        const filePath = path.join(this.SCREENSHOTS_DIR, file);
-        const stats = await fs.stat(filePath);
-        if (stats.mtime < cutoffDate) {
-          await fs.unlink(filePath);
-        }
+      const entries = await fs.readdir(this.RESULTS_DIR, { withFileTypes: true });
+      
+      for (const entry of entries) {
+          const fullPath = path.join(this.RESULTS_DIR, entry.name);
+          const stats = await fs.stat(fullPath);
+          
+          if (stats.mtime < cutoffDate) {
+              await fs.rm(fullPath, { recursive: true, force: true });
+          }
       }
 
       console.log(`Cleaned up artifacts older than ${daysOld} days`);

@@ -16,7 +16,7 @@ export const tests = pgTable('tests', {
   projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
   name: varchar('name', { length: 255 }).notNull(),
   prompt: text('prompt').notNull(),
-  cypressCode: text('cypress_code').notNull(),
+  testCode: text('cypress_code').notNull(),
   status: varchar('status', { length: 50 }).notNull().default('draft'), // draft, active, archived
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   app:
     build: .
@@ -17,9 +15,9 @@ services:
     # Run migrations before starting the app
     command: sh -c "yarn db:migrate && yarn start"
     volumes:
-      # Persist Cypress artifacts if needed
-      - ./cypress/videos:/app/cypress/videos
-      - ./cypress/screenshots:/app/cypress/screenshots
+      # Persist Playwright test results and artifacts
+      - ./test-results:/app/test-results
+      - ./tests:/app/tests
 
   db:
     image: postgres:15

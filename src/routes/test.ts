@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { testRunnerService } from '../services/test-runner';
-import { cypressGeneratorService } from '../services/cypress-generator';
+import { testGeneratorService } from '../services/test-generator';
 import { z } from 'zod';
 
 const router = Router();
@@ -14,7 +14,7 @@ const executeTestSchema = z.object({
 
 /**
  * POST /api/test/execute
- * Execute a Cypress test
+ * Execute a Playwright test
  */
 router.post('/execute', async (req: Request, res: Response) => {
   try {
@@ -23,11 +23,11 @@ router.post('/execute', async (req: Request, res: Response) => {
     // If no testCode provided, fetch from database
     let testCode = data.testCode;
     if (!testCode) {
-      const test = await cypressGeneratorService.getTest(data.testId);
+      const test = await testGeneratorService.getTest(data.testId);
       if (!test) {
         return res.status(404).json({ error: 'Test not found' });
       }
-      testCode = test.cypressCode;
+      testCode = test.testCode;
     }
 
     const result = await testRunnerService.executeTest({

@@ -25,7 +25,7 @@ export interface TestGenerationRequest {
 
 export interface TestGenerationResponse {
   testId: string;
-  cypressCode: string;
+  testCode: string;
   explanation: string;
 }
 
@@ -61,7 +61,7 @@ export interface Test {
   projectId?: string;
   name: string;
   prompt: string;
-  cypressCode: string;
+  testCode: string;
   status: 'draft' | 'active' | 'archived';
   createdAt: Date;
   updatedAt: Date;

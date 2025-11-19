@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { cypressGeneratorService } from '../services/cypress-generator';
+import { testGeneratorService } from '../services/test-generator';
 import { browserService } from '../services/browser';
 import { z } from 'zod';
 
@@ -53,17 +53,17 @@ router.post('/analyze', async (req: Request, res: Response) => {
 
 /**
  * POST /api/agent/generate-test
- * Generate Cypress test code from URL and prompt
+ * Generate Playwright test code from URL and prompt
  */
 router.post('/generate-test', async (req: Request, res: Response) => {
   try {
     const data = generateTestSchema.parse(req.body);
 
-    const result = await cypressGeneratorService.generateTest(data);
+    const result = await testGeneratorService.generateTest(data);
 
     return res.json({
       testId: result.testId,
-      cypressCode: result.cypressCode,
+      testCode: result.testCode,
       validation: result.validation,
       pageInfo: {
         url: result.pageAnalysis.url,
@@ -92,7 +92,7 @@ router.get('/test/:testId', async (req: Request, res: Response) => {
   try {
     const { testId } = req.params;
 
-    const test = await cypressGeneratorService.getTest(testId);
+    const test = await testGeneratorService.getTest(testId);
 
     if (!test) {
       return res.status(404).json({ error: 'Test not found' });
@@ -115,13 +115,13 @@ router.get('/test/:testId', async (req: Request, res: Response) => {
 router.put('/test/:testId', async (req: Request, res: Response) => {
   try {
     const { testId } = req.params;
-    const { cypressCode } = req.body;
+    const { testCode } = req.body;
 
-    if (!cypressCode || typeof cypressCode !== 'string') {
-      return res.status(400).json({ error: 'cypressCode is required' });
+    if (!testCode || typeof testCode !== 'string') {
+      return res.status(400).json({ error: 'testCode is required' });
     }
 
-    const updated = await cypressGeneratorService.updateTest(testId, cypressCode);
+    const updated = await testGeneratorService.updateTest(testId, testCode);
 
     return res.json(updated);
   } catch (error) {

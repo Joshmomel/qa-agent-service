@@ -36,20 +36,26 @@ export async function extractPageElements(page: Page): Promise<PageElement[]> {
         if (computedStyle.display === 'none' || computedStyle.visibility === 'hidden') continue;
 
         const tagName = element.tagName.toLowerCase();
+        const roleAttr = element.getAttribute('role');
         let type = 'other';
 
-        if (tagName === 'button' || element.getAttribute('role') === 'button') {
+        // More precise type detection
+        if (tagName === 'button' || roleAttr === 'button') {
           type = 'button';
-        } else if (tagName === 'a') {
+        } else if (tagName === 'a' && element.hasAttribute('href')) {
           type = 'link';
         } else if (tagName === 'input') {
-          type = 'input';
+          const inputType = element.getAttribute('type') || 'text';
+          type = 'input-' + inputType; // More specific: input-text, input-checkbox, etc.
         } else if (tagName === 'textarea') {
           type = 'textarea';
         } else if (tagName === 'select') {
           type = 'select';
         } else if (tagName === 'form') {
           type = 'form';
+        } else if (roleAttr) {
+          // Capture other semantic roles
+          type = 'role-' + roleAttr;
         }
 
         const generateSelector = (el, idx) => {
@@ -82,6 +88,7 @@ export async function extractPageElements(page: Page): Promise<PageElement[]> {
 
         results.push({
           type: type,
+          tagName: tagName, // Include actual HTML tag
           selector: generateSelector(element, index),
           text: element.textContent ? element.textContent.trim().slice(0, 100) : '',
           attributes: attributes,
