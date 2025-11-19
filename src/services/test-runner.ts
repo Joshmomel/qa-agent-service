@@ -52,7 +52,7 @@ class TestRunnerService {
       const results = await cypress.run({
         spec: testFilePath,
         config: {
-          baseUrl: null,  // Disable baseUrl check since tests use full URLs
+          // baseUrl check disabled since tests use full URLs
           video: true,
           screenshotOnRunFailure: true,
           videosFolder: this.VIDEOS_DIR,

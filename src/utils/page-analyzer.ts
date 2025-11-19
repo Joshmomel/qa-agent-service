@@ -96,7 +96,7 @@ export async function extractPageElements(page: Page): Promise<PageElement[]> {
     })()
   `);
 
-  return elements;
+  return elements as unknown as PageElement[];
 }
 
 /**
@@ -157,5 +157,5 @@ export async function getSimplifiedDOM(page: Page): Promise<string> {
     })()
   `);
 
-  return domStructure;
+  return domStructure as string;
 }

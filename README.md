@@ -26,6 +26,7 @@ AI-powered service that generates Cypress test code by analyzing web pages.
 ## Setup
 
 1. Install dependencies:
+
 ```bash
 yarn install
 npx playwright install chromium
@@ -33,6 +34,7 @@ npx cypress install
 ```
 
 2. Configure environment (`.env`):
+
 ```env
 DATABASE_URL=postgresql://user:password@localhost:5432/qa_agent_db
 ANTHROPIC_API_KEY=your_anthropic_api_key
@@ -40,42 +42,71 @@ PORT=3003
 ```
 
 3. Setup database:
+
 ```bash
 yarn db:generate
 yarn db:migrate
 ```
 
 4. Start server:
+
 ```bash
 yarn dev
 ```
 
+## Docker Support
+
+You can run the entire stack (Application + PostgreSQL) using Docker.
+
+1. Create a `.env` file with your API key:
+
+```env
+ANTHROPIC_API_KEY=your_key_here
+# Optional: Override DB settings if needed, but docker-compose sets defaults
+```
+
+2. Start with Docker Compose:
+
+```bash
+docker-compose up --build
+```
+
+The service will be available at `http://localhost:3005`.
+
+- Database will be automatically created and migrated.
+- Cypress and Playwright dependencies are pre-installed in the container.
+
 ## API Endpoints
 
 **Health Check**
+
 ```
 GET /health
 ```
 
 **Analyze Page**
+
 ```
 POST /api/agent/analyze
 Body: { "url": "https://example.com" }
 ```
 
 **Generate Test**
+
 ```
 POST /api/agent/generate-test
 Body: { "url": "https://example.com", "prompt": "Test login form" }
 ```
 
 **Execute Test**
+
 ```
 POST /api/test/execute
 Body: { "testId": "uuid", "testUrl": "https://example.com" }
 ```
 
 **Get Results**
+
 ```
 GET /api/agent/test/:testId
 GET /api/test/execution/:executionId

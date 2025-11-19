@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - '3005:3000'
+    environment:
+      - NODE_ENV=production
+      # Use the service name 'db' as the hostname
+      - DATABASE_URL=postgres://postgres:postgres@db:5432/qa_agent_db
+      # Pass these from the host environment or .env file
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Run migrations before starting the app
+    command: sh -c "yarn db:migrate && yarn start"
+    volumes:
+      # Persist Cypress artifacts if needed
+      - ./cypress/videos:/app/cypress/videos
+      - ./cypress/screenshots:/app/cypress/screenshots
+
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=qa_agent_db
+    ports:
+      - '5435:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
