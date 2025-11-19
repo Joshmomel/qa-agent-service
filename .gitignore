@@ -44,3 +44,4 @@ playwright-report/
 
 local_docs/
 test-results/
+tests/
