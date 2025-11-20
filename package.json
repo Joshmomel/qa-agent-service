@@ -1,7 +1,7 @@
 {
   "name": "qa-agent-service",
   "version": "1.0.0",
-  "description": "QA Agent service that generates Cypress tests using AI",
+  "description": "QA Agent service that generates Playwright tests using AI",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -15,7 +15,7 @@
   "keywords": [
     "qa",
     "testing",
-    "cypress",
+    "playwright",
     "ai",
     "automation"
   ],
