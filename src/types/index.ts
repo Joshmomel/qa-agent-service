@@ -1,10 +1,23 @@
 // Page Analysis Types
 export interface PageElement {
-  type: 'button' | 'input' | 'link' | 'form' | 'select' | 'textarea' | 'other';
+  type: 'button' | 'input' | 'link' | 'form' | 'select' | 'textarea' | 'other' | string;
+  tagName: string;
   selector: string;
   text?: string;
   attributes: Record<string, string>;
   position: { x: number; y: number };
+  path?: string;
+  parent?: {
+    tagName: string;
+    id?: string;
+    className?: string;
+    role?: string;
+  };
+  visibility?: {
+    isVisible: boolean;
+    isInViewport: boolean;
+    isInteractive: boolean;
+  };
 }
 
 export interface PageAnalysis {
@@ -13,6 +26,17 @@ export interface PageAnalysis {
   elements: PageElement[];
   screenshot?: Buffer;
   domStructure: string;
+  html?: string;  // Complete page HTML for better AI accuracy
+  regions?: {
+    hasHeader: boolean;
+    hasNav: boolean;
+    hasMain: boolean;
+    hasFooter: boolean;
+    formCount: number;
+    modalCount: number;
+    headerText?: string;
+    navText?: string;
+  };
   timestamp: Date;
 }
 

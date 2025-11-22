@@ -17,6 +17,37 @@ class BrowserService {
   }
 
   /**
+   * Extract semantic regions from page
+   */
+  private async extractRegions(page: any) {
+    return await page.evaluate(`
+      (() => {
+        const doc = document;
+
+        const regions = {
+          header: doc.querySelector('header, [role="banner"]'),
+          nav: doc.querySelector('nav, [role="navigation"]'),
+          main: doc.querySelector('main, [role="main"]'),
+          footer: doc.querySelector('footer, [role="contentinfo"]'),
+          forms: doc.querySelectorAll('form'),
+          modals: doc.querySelectorAll('[role="dialog"], .modal, [aria-modal="true"]'),
+        };
+
+        return {
+          hasHeader: !!regions.header,
+          hasNav: !!regions.nav,
+          hasMain: !!regions.main,
+          hasFooter: !!regions.footer,
+          formCount: regions.forms.length,
+          modalCount: regions.modals.length,
+          headerText: regions.header ? regions.header.textContent.trim().slice(0, 200) : '',
+          navText: regions.nav ? regions.nav.textContent.trim().slice(0, 200) : '',
+        };
+      })()
+    `);
+  }
+
+  /**
    * Analyze a webpage and extract information
    */
   async analyzePage(url: string): Promise<PageAnalysis> {
@@ -44,6 +75,12 @@ class BrowserService {
       // Get simplified DOM structure
       const domStructure = await getSimplifiedDOM(page);
 
+      // Get complete HTML for AI context
+      const html = await page.content();
+
+      // Extract semantic regions
+      const regions = await this.extractRegions(page);
+
       // Take screenshot
       const screenshot = await page.screenshot({
         fullPage: false, // Just viewport
@@ -56,6 +93,8 @@ class BrowserService {
         elements,
         screenshot,
         domStructure,
+        html,  // Complete page HTML for better accuracy
+        regions,  // Semantic regions for context
         timestamp: new Date(),
       };
     } catch (error) {

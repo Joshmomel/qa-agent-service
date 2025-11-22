@@ -78,23 +78,68 @@ export async function extractPageElements(page: Page): Promise<PageElement[]> {
           return tagName + ':nth-of-type(' + (idx + 1) + ')';
         };
 
+        // Get all attributes instead of fixed list
         const attributes = {};
-        const attrNames = ['id', 'class', 'name', 'type', 'placeholder', 'href', 'data-testid', 'aria-label', 'role', 'value'];
-        for (let i = 0; i < attrNames.length; i++) {
-          const attr = attrNames[i];
-          const value = element.getAttribute(attr);
-          if (value) attributes[attr] = value;
+        const attrs = element.attributes;
+        for (let i = 0; i < attrs.length; i++) {
+          const attr = attrs[i];
+          attributes[attr.name] = attr.value;
         }
+
+        // Build element path (e.g., "header > nav > ul > li > a")
+        const buildPath = (el) => {
+          const path = [];
+          let current = el;
+          let depth = 0;
+          while (current && current !== doc.body && depth < 10) {
+            let part = current.tagName.toLowerCase();
+            if (current.id) part += '#' + current.id;
+            else if (current.className && typeof current.className === 'string') {
+              const firstClass = current.className.split(' ')[0];
+              if (firstClass) part += '.' + firstClass;
+            }
+            path.unshift(part);
+            current = current.parentElement;
+            depth++;
+          }
+          return path.join(' > ');
+        };
+
+        // Get parent element info
+        const parent = element.parentElement;
+        const parentInfo = parent ? {
+          tagName: parent.tagName.toLowerCase(),
+          id: parent.id || undefined,
+          className: parent.className || undefined,
+          role: parent.getAttribute('role') || undefined,
+        } : undefined;
+
+        // Check visibility and interactivity
+        const isDisabled = element.hasAttribute('disabled') ||
+                          element.hasAttribute('readonly') ||
+                          element.getAttribute('aria-disabled') === 'true';
+
+        const isInViewport = rect.top >= 0 &&
+                            rect.left >= 0 &&
+                            rect.bottom <= win.innerHeight &&
+                            rect.right <= win.innerWidth;
 
         results.push({
           type: type,
-          tagName: tagName, // Include actual HTML tag
+          tagName: tagName,
           selector: generateSelector(element, index),
-          text: element.textContent ? element.textContent.trim().slice(0, 100) : '',
+          text: element.textContent ? element.textContent.trim() : '',
           attributes: attributes,
           position: {
             x: rect.left + rect.width / 2,
             y: rect.top + rect.height / 2,
+          },
+          path: buildPath(element),
+          parent: parentInfo,
+          visibility: {
+            isVisible: true,  // Already filtered out hidden elements
+            isInViewport: isInViewport,
+            isInteractive: !isDisabled,
           },
         });
       }

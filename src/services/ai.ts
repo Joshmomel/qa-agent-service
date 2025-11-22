@@ -173,12 +173,22 @@ ${userPrompt}
 **URL**: ${pageAnalysis.url}
 **Title**: ${pageAnalysis.title}
 
+# Page Semantic Regions
+${this.formatRegions(pageAnalysis)}
+
 # Available Interactive Elements
 ${elementsDescription}
 
 # DOM Structure (Simplified)
 \`\`\`
 ${pageAnalysis.domStructure.slice(0, 2000)}
+\`\`\`
+
+# Complete Page HTML
+Use this for precise element identification when structured data is ambiguous.
+
+\`\`\`html
+${(pageAnalysis as any).html || ''}
 \`\`\`
 
 # Task
@@ -191,6 +201,25 @@ Generate Playwright test code that accomplishes the user's request.
 4. **Logo/Image Links**: If element text shows "Logo SomeName" or contains image info, DON'T use exact: true - use regex or partial match
 
 Generate ONLY the test code, no explanations.`;
+  }
+
+  /**
+   * Format semantic regions
+   */
+  private formatRegions(pageAnalysis: PageAnalysis): string {
+    const regions = (pageAnalysis as any).regions;
+    if (!regions) return 'No region information available';
+
+    let output = '';
+    if (regions.hasHeader) output += '- **Header**: Present\n';
+    if (regions.hasNav) output += '- **Navigation**: Present\n';
+    if (regions.hasMain) output += '- **Main Content**: Present\n';
+    if (regions.hasFooter) output += '- **Footer**: Present\n';
+    if (regions.formCount > 0) output += `- **Forms**: ${regions.formCount} form(s)\n`;
+    if (regions.modalCount > 0) output += `- **Modals**: ${regions.modalCount} modal(s)\n`;
+
+    output += '\n**Use these regions for scoping selectors** (e.g., `page.locator("header").getByRole("link", ...)`)';
+    return output;
   }
 
   /**
@@ -211,9 +240,14 @@ Generate ONLY the test code, no explanations.`;
     Object.entries(grouped).forEach(([type, elements]) => {
       output += `\n## ${type.toUpperCase()}S (${elements.length})\n`;
       elements.slice(0, 20).forEach((el, idx) => {
+        const elAny = el as any;
         // Emphasize element type for AI - include HTML tag info
-        const tagInfo = (el as any).tagName ? `<${(el as any).tagName}>` : '';
+        const tagInfo = elAny.tagName ? `<${elAny.tagName}>` : '';
         output += `${idx + 1}. **Type: ${el.type}** ${tagInfo} | Selector: \`${el.selector}\`\n`;
+
+        // Show element path for context
+        if (elAny.path) output += `   Path: ${elAny.path}\n`;
+
         if (el.text) output += `   Text: "${el.text}"\n`;
         if (el.attributes.placeholder)
           output += `   Placeholder: "${el.attributes.placeholder}"\n`;
@@ -221,6 +255,20 @@ Generate ONLY the test code, no explanations.`;
         if (el.attributes.role) output += `   Role: "${el.attributes.role}"\n`;
         if (el.attributes['aria-label'])
           output += `   Aria-label: "${el.attributes['aria-label']}"\n`;
+
+        // Show parent info for disambiguation
+        if (elAny.parent) {
+          const parentDesc = `<${elAny.parent.tagName}>${elAny.parent.id ? '#' + elAny.parent.id : ''}`;
+          output += `   Parent: ${parentDesc}\n`;
+        }
+
+        // Show visibility state
+        if (elAny.visibility) {
+          const vis = elAny.visibility;
+          if (!vis.isInViewport) output += `   ⚠️  Not in viewport (may need scroll)\n`;
+          if (!vis.isInteractive) output += `   ⚠️  Disabled/readonly\n`;
+        }
+
         // Show if it's a skip link or accessibility element
         if (
           el.text &&
